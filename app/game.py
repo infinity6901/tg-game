@@ -2,7 +2,7 @@ import asyncio
 import json
 import logging
 
-from . import config, db, energy, llm, season, standing
+from . import config, db, energy, llm, lore, season, standing
 from .schemas import BANNED, PlayerTurn, SummaryUpdate
 
 W = config.WORLD_ID
@@ -51,7 +51,7 @@ async def catalog():
 
 def rumor_ok(text, items, locs):
     """Length, lore, and any snake_case id must exist. Free-text inventions can't all be caught."""
-    if not text or len(text) > 140 or BANNED.search(text):
+    if not text or len(text) > 140 or BANNED.search(text) or lore.breaks_timeline(text):
         return False
     return all(w.strip(".,!?'\"") in {*items, *locs} for w in text.split() if "_" in w)
 
@@ -110,7 +110,8 @@ async def remember(kind, ref_id, happened):
     new = await llm.ask(SummaryUpdate,
         f"Here is the old summary: {old['summary']}\nHere is what just happened: {happened}\n"
         "Rewrite the summary in 3 to 5 sentences, keep names, grudges, and promises. "
-        'Drop minor details. Do not add secrets. JSON: {"summary": "..."}', config.MODEL_CHEAP)
+        'Drop minor details. Do not add secrets. JSON: {"summary": "..."}', config.MODEL_CHEAP,
+        check=lambda s: "Fix who lived the past." if lore.breaks_timeline(s.summary) else None)
     events = (json.loads(old["last_5_events"]) + [happened[:200]])[-5:]
     async with db.tx() as cur:
         await cur.execute(
@@ -177,7 +178,12 @@ async def talk(pid, npc_id, said):
             '"new_rumor": str under 140 chars or null, "location_hint": location id or null, '
             '"secret_told": true only if this reply confides your secret, else false}')
         smart = source == "paid"
-        turn = await llm.ask(PlayerTurn, prompt, config.MODEL_SMART if smart else config.MODEL_CHEAP)
+        def timeline(t):
+            if lore.breaks_timeline(t.dialogue, npc_id):
+                return lore.CORRECT.get(npc_id, "You did not live through that night as an adult.")
+
+        turn = await llm.ask(PlayerTurn, prompt, config.MODEL_SMART if smart else config.MODEL_CHEAP,
+                             check=timeline)
         if not turn:
             await energy.refund(pid, source)
             return CANNED

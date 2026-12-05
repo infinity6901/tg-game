@@ -37,6 +37,11 @@ Not built: scripted Big Storm events and the new rumor seed at season reset.
 ## Reputation
 Talking gives at most +1 per NPC per UTC day (never for a plain greeting); a message costs at most -2. At -5 the NPC refuses for 24 hours, then resets to -4.
 
+## Lore v1.1
+Existing database: run `sql/04_lore_v11.sql` once as root. Timeline claims are checked by pattern
+(`app/lore.py`) in dialogue, rumors, ticker events and memory; unusual wording can slip through.
+Secrets stay out of the shared system prompt so they are not exposed below reputation 10.
+
 ## Test Stars
 Use Telegram's test environment (separate bot token; the Bot API server must be pointed at test mode),
 or buy once for real and refund with `refundStarPayment`. This code uses the production API by default.

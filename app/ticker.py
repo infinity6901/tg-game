@@ -2,7 +2,7 @@ import json
 import logging
 import random
 
-from . import config, db, game, llm, season
+from . import config, db, game, llm, lore, season
 from .schemas import TickEvent, TickUpdate
 
 W = config.WORLD_ID
@@ -70,7 +70,9 @@ async def _tick(conn, force):
             e = TickEvent.model_validate(raw)
         except ValueError:
             continue
-        if e.npc_id in valid_npcs and e.target_location_id in locs:
+        if lore.breaks_timeline(e.summary, e.npc_id):
+            log.warning("timeline flag for review: %s", e.summary)
+        elif e.npc_id in valid_npcs and e.target_location_id in locs:
             good.append(e)
 
     async with db.tx(conn) as cur:
