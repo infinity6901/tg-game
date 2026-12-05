@@ -28,6 +28,12 @@ Use one supervisor only: with systemd, let it start `run.sh`.
 The `ADMIN_ID` account has unlimited actions and no cooldown, plus `/gm`, `/setcoins`, `/setrep`,
 `/tick` and `/update`. The GM plays in the live world: talks and ticks affect shared rumors and memory.
 
+## Timer and monsoon clock
+On Windows the app starts a small side process that ticks every 30 minutes (`TICK_MINUTES`, `APP_PORT`).
+On a server keep using cron. One UTC day is one game day; a season is 30 days from `SEASON_START`.
+`/time` shows day, phase, tide, weather and prices. GM `/setday` is temporary and affects everyone.
+Not built: scripted Big Storm events and the new rumor seed at season reset.
+
 ## Test Stars
 Use Telegram's test environment (separate bot token; the Bot API server must be pointed at test mode),
 or buy once for real and refund with `refundStarPayment`. This code uses the production API by default.
@@ -41,7 +47,7 @@ or buy once for real and refund with `refundStarPayment`. This code uses the pro
 - Failed turns refund the action. Stars price: 25.
 
 ## Not built yet
-/trade, /investigate, trust quests, mystery arcs, season clock, tide price effects, reputation -10
+/trade, /investigate, trust quests, mystery arcs, reputation -10
 bad rumor and timed 1-day refusal (at -5 the NPC refuses until you change the score),
 Supporter Pass, custom NPCs, private realms (WORLD_ID is fixed at 1), Mini App.
 

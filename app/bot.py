@@ -6,7 +6,7 @@ from aiogram import Bot, Dispatcher, F, Router
 from aiogram.filters import Command, CommandObject
 from aiogram.types import BotCommand, BotCommandScopeChat, LabeledPrice, Message, PreCheckoutQuery
 
-from . import config, db, energy, game, gm, updater
+from . import config, db, energy, game, gm, season, updater
 
 W = config.WORLD_ID
 router = Router()
@@ -43,7 +43,18 @@ async def start(m: Message):
     await m.answer(
         "You arrive on a small river boat with 20 coins, a cloth bag, and a letter:\n"
         "'Find out what happened to the Meenakshi. Do not trust the Company ledger.'\n\n"
-        "/map\n/explore salt_bazaar | docks | lighthouse\n/talk meera (then just type, /bye to leave)\n/status /inventory /rumors /refill")
+        "/time /map\n/explore salt_bazaar | docks | lighthouse\n/talk meera (then just type, /bye to leave)\n/status /inventory /rumors /refill")
+
+
+@router.message(Command("time"))
+async def clock(m: Message):  # free
+    c = season.now()
+    meta = await db.one("SELECT * FROM world_meta WHERE world_id=%s", (W,))
+    items, _ = await game.catalog()
+    prices = "\n".join(f"  {i['name']}: {i['price']}" for i in items.values())
+    await m.answer(f"Season {c['season']}, Day {c['day']} of 30: {c['phase']}\n{c['hint']}\n"
+                   f"Tide: {meta['tide']}. Weather: {meta['weather']}.\n\nPrices (coins):\n{prices}\n\n"
+                   "A new day begins at 00:00 UTC.")
 
 
 @router.message(Command("map"))
@@ -82,7 +93,7 @@ async def explore(m: Message, command: CommandObject):
     npcs = await db.rows("SELECT npc_id,name FROM npcs WHERE world_id=%s AND location_id=%s", (W, target))
     who = ", ".join(f"{n['name']} (/talk {n['npc_id']})" for n in npcs) or "no one"
     await m.answer(f"{locs[target]['name']}\n{locs[target]['description']}\n"
-                   f"Tide: {meta['tide']}. Weather: {meta['weather']}.\nHere: {who}")
+                   f"Day {season.now()['day']}. Tide: {meta['tide']}. Weather: {meta['weather']}.\nHere: {who}")
 
 
 async def say(m: Message, npc_id, said):
@@ -207,7 +218,7 @@ async def paysupport(m: Message):
 
 
 async def set_commands(bot: Bot):
-    commands = [("start", "Arrive in Neelbandar"), ("map", "Places and who is there"), ("explore", "Visit a place: /explore docks"),
+    commands = [("start", "Arrive in Neelbandar"), ("time", "Day, season, tide and prices"), ("map", "Places and who is there"), ("explore", "Visit a place: /explore docks"),
                 ("talk", "Start a conversation: /talk meera"), ("bye", "End the conversation"), ("status", "Coins, actions, reputation"),
                 ("inventory", "Check your bag"), ("rumors", "Latest town rumors")]
     if config.SUPPORT_CONTACT:  # payments are open only with a support contact

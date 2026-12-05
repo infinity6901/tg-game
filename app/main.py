@@ -1,7 +1,10 @@
 import asyncio
 import hmac
 import logging
+import subprocess
+import sys
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from aiogram.types import Update
 from fastapi import FastAPI, Header, HTTPException, Request
@@ -11,6 +14,16 @@ from . import bot as botmod, config, db, game, llm, ticker
 logging.basicConfig(level=logging.INFO)
 bot, dp = botmod.build()
 seen, tasks = {}, set()
+
+
+def start_timer():
+    if config.TICK_MINUTES <= 0:
+        return None
+    minutes = max(config.TICK_MINUTES, config.TICK_MIN_GAP_MIN)
+    logging.info("built-in ticker: every %s minutes", minutes)
+    return subprocess.Popen(
+        [sys.executable, "-m", "app.tick_timer", str(minutes), str(config.APP_PORT)],
+        stdin=subprocess.PIPE, cwd=Path(__file__).resolve().parent.parent)
 
 
 @asynccontextmanager
@@ -24,7 +37,11 @@ async def lifespan(app):
         await botmod.set_commands(bot)
     except Exception:  # a missing menu must not stop the game
         logging.exception("could not set bot commands")
+    timer = start_timer()
     yield
+    if timer:
+        timer.terminate()
+        timer.wait(timeout=10)
     for group in (tasks, game._tasks):  # let replies in progress finish
         if group:
             await asyncio.wait(set(group), timeout=30)

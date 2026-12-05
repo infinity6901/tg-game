@@ -2,14 +2,13 @@ import json
 import logging
 import random
 
-from . import config, db, game, llm
+from . import config, db, game, llm, season
 from .schemas import TickEvent, TickUpdate
 
 W = config.WORLD_ID
 log = logging.getLogger("tick")
 TIDES = ["high", "ebb", "low", "flood"]
 WEATHER = ["clear", "light rain", "heavy rain", "storm", "fog"]
-WEIGHTS = [20, 35, 25, 10, 10]
 
 
 async def run_tick(force=False):
@@ -51,9 +50,11 @@ async def _tick(conn, force):
         locs = {r["location_id"] for r in await cur.fetchall()}
 
     tide = TIDES[(TIDES.index(meta["tide"]) + 1) % 4]
-    weather = random.choices(WEATHER, WEIGHTS)[0]  # backend decides, LLM only describes
+    clock = season.now()
+    weather = random.choices(WEATHER, clock["weights"])[0]  # backend decides, LLM only describes
     update = await llm.ask(TickUpdate, (
-        f"Simulate the town. Tide: {tide}. Weather: {weather}.\nNPCs: {json.dumps(npcs)}\n"
+        f"Simulate the town. Day {clock['day']} of 30, {clock['phase']}: {clock['hint']}\n"
+        f"Tide: {tide}. Weather: {weather}.\nNPCs: {json.dumps(npcs)}\n"
         f"Last events: {recent}\nLocation ids: {sorted(locs)}. Item base prices: {items}.\n"
         "Propose 1 to 3 small social events. No deaths, no secrets revealed.\n"
         'JSON: {"events":[{"npc_id":str,"action_type":"price_change|rumor|move|feud|discovery",'
@@ -73,6 +74,9 @@ async def _tick(conn, force):
             good.append(e)
 
     async with db.tx(conn) as cur:
+        for item_id, base in items.items():  # season, tide and weather set prices; events may adjust
+            await cur.execute("UPDATE items SET price=%s WHERE world_id=%s AND item_id=%s",
+                              (season.price(item_id, base, tide, weather, clock["shift"]), W, item_id))
         for e in good:
             await cur.execute(
                 "INSERT INTO world_events (world_id,npc_id,action_type,location_id,summary) "

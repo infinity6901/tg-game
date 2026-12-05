@@ -3,7 +3,7 @@ from aiogram import F, Router
 from aiogram.filters import Command, CommandObject
 from aiogram.types import Message
 
-from . import config, db, game, ticker
+from . import config, db, game, season, ticker
 
 W = config.WORLD_ID
 router = Router()
@@ -11,6 +11,7 @@ router.message.filter(F.chat.type == "private", F.from_user.id == config.ADMIN_I
 
 COMMANDS = [("gm", "GM help"), ("setcoins", "Set your coins: /setcoins 100"),
             ("setrep", "Set reputation: /setrep meera 10"), ("tick", "Run the world ticker now"),
+            ("setday", "Jump to a season day: /setday 21"),
             ("update", "Update the bot from the repo")]
 
 
@@ -56,6 +57,16 @@ async def set_rep(m: Message, command: CommandObject):
             "INSERT INTO reputation (world_id,player_id,npc_id,score) VALUES (%s,%s,%s,%s) "
             "ON DUPLICATE KEY UPDATE score=%s", (W, m.from_user.id, npc_id, n, n))
     await m.answer(f"Reputation with {npc_id} set to {n}.")
+
+
+@router.message(Command("setday"))
+async def set_day(m: Message, command: CommandObject):
+    n = number(command.args or "", 1, season.LENGTH)
+    if n is None:
+        return await m.answer("Use: /setday 21  (1 to 30)")
+    season.set_day(n)
+    await m.answer(f"Day {n}: {season.now()['phase']}. This changes the day for everyone until restart. "
+                   "Send /tick to apply its weather and prices.")
 
 
 @router.message(Command("tick"))

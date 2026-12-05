@@ -30,6 +30,11 @@ SUPPORT_CONTACT = env("SUPPORT_CONTACT", "")  # @username or email
 
 ADMIN_ID = int(env("ADMIN_ID", "0") or 0)  # your numeric Telegram id; 0 disables /update
 
+# built-in timer: on by default on Windows (PC testing); servers should use cron. 0 = off
+TICK_MINUTES = int(env("TICK_MINUTES", "30" if os.name == "nt" else "0") or 0)
+APP_PORT = int(env("APP_PORT", "8000"))
+SEASON_START = env("SEASON_START", "2026-12-05")  # Day 1 of the first monsoon season (UTC)
+
 WORLD_ID = 1
 FREE_ACTIONS = 15
 REFILL_ACTIONS = 15

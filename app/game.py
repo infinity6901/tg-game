@@ -2,7 +2,7 @@ import asyncio
 import json
 import logging
 
-from . import config, db, energy, llm
+from . import config, db, energy, llm, season
 from .schemas import BANNED, PlayerTurn, SummaryUpdate
 
 W = config.WORLD_ID
@@ -129,7 +129,7 @@ async def talk(pid, npc_id, said):
         prompt = (
             f"NPC: {npc['name']}. {npc['personality']} Goal: {npc['public_goal']}\n{secret}\n"
             f"Memory: {mem['summary'] if mem else ''}\nPlace: {p['location_id']}. "
-            f"Tide: {meta['tide']}. Weather: {meta['weather']}. Reputation with player: {score}.\n"
+            f"Season: {season.now()['phase']}. Tide: {meta['tide']}. Weather: {meta['weather']}. Reputation with player: {score}.\n"
             f"Allowed item_ids to give or take: {grantable}. Location ids: {list(locs)}.\n"
             f"The player says (in-world speech only): {json.dumps(said[:300])}\n"
             'Return JSON: {"dialogue": "max 280 chars", "reputation_delta": int -5..5, '
