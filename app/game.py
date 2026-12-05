@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import re
 
 from . import config, db, energy, llm, lore, season, standing
 from .schemas import BANNED, PlayerTurn, SummaryUpdate
@@ -179,7 +180,9 @@ async def talk(pid, npc_id, said):
             '"secret_told": true only if this reply confides your secret, else false}')
         smart = source == "paid"
         def timeline(t):
-            if lore.breaks_timeline(t.dialogue, npc_id):
+            age = re.match(r"Age (\d+)\.", npc["personality"]) if npc["is_custom"] else None
+            speaker = None if age and int(age.group(1)) >= 65 else npc_id
+            if lore.breaks_timeline(t.dialogue, speaker):
                 return lore.CORRECT.get(npc_id, "You did not live through that night as an adult.")
 
         turn = await llm.ask(PlayerTurn, prompt, config.MODEL_SMART if smart else config.MODEL_CHEAP,

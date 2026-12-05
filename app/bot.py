@@ -6,7 +6,7 @@ from aiogram import Bot, Dispatcher, F, Router
 from aiogram.filters import Command, CommandObject
 from aiogram.types import BotCommand, BotCommandScopeChat, LabeledPrice, Message, PreCheckoutQuery
 
-from . import config, db, energy, game, gm, season, updater
+from . import config, custom, db, energy, game, gm, season, updater
 
 W = config.WORLD_ID
 router = Router()
@@ -220,7 +220,8 @@ async def paysupport(m: Message):
 async def set_commands(bot: Bot):
     commands = [("start", "Arrive in Neelbandar"), ("time", "Day, season, tide and prices"), ("map", "Places and who is there"), ("explore", "Visit a place: /explore docks"),
                 ("talk", "Start a conversation: /talk meera"), ("bye", "End the conversation"), ("status", "Coins, actions, reputation"),
-                ("inventory", "Check your bag"), ("rumors", "Latest town rumors")]
+                ("inventory", "Check your bag"), ("rumors", "Latest town rumors"),
+                ("createnpc", "Create your own character"), ("cancel", "Cancel character creation")]
     if config.SUPPORT_CONTACT:  # payments are open only with a support contact
         commands += [("refill", "Buy more actions"), ("paysupport", "Help with a payment")]
     menu = [BotCommand(command=c, description=d) for c, d in commands]
@@ -239,5 +240,7 @@ async def announce_update(bot: Bot):
 def build():
     bot, dp = Bot(config.BOT_TOKEN), Dispatcher()
     dp.include_router(gm.router)
+    dp.include_router(custom.gm_router)
+    dp.include_router(custom.router)  # before the chat handler and the refill payment handlers
     dp.include_router(router)
     return bot, dp

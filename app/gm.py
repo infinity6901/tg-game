@@ -1,9 +1,11 @@
 """GM mode: commands only the ADMIN_ID account can use."""
+import time
+
 from aiogram import F, Router
 from aiogram.filters import Command, CommandObject
 from aiogram.types import Message
 
-from . import config, db, game, season, standing, ticker
+from . import config, db, game, reset, season, standing, ticker
 
 W = config.WORLD_ID
 router = Router()
@@ -12,7 +14,10 @@ router.message.filter(F.chat.type == "private", F.from_user.id == config.ADMIN_I
 COMMANDS = [("gm", "GM help"), ("setcoins", "Set your coins: /setcoins 100"),
             ("setrep", "Set reputation: /setrep meera 10"), ("tick", "Run the world ticker now"),
             ("setday", "Jump to a season day: /setday 21"),
-            ("update", "Update the bot from the repo")]
+            ("update", "Update the bot from the repo"),
+            ("resetme", "Reset only yourself"), ("resetworld", "Wipe the whole world"),
+            ("pending", "Characters to review"), ("approve", "Approve: /approve 1"),
+            ("reject", "Reject and refund: /reject 1")]
 
 
 def number(text, low, high):
@@ -69,6 +74,35 @@ async def set_day(m: Message, command: CommandObject):
     season.set_day(n)
     await m.answer(f"Day {n}: {season.now()['phase']}. This changes the day for everyone until restart. "
                    "Send /tick to apply its weather and prices.")
+
+
+CONFIRM_SECONDS = 60
+_asked = {}  # which reset -> when it was requested
+
+
+async def confirmed(m, command, key, warning):
+    asked = _asked.pop(key, None)
+    if (command.args or "").strip().lower() == "confirm" and asked and time.monotonic() - asked < CONFIRM_SECONDS:
+        return True
+    _asked[key] = time.monotonic()
+    await m.answer(f"{warning}\nTo go ahead, send within {CONFIRM_SECONDS} seconds:\n{key} confirm")
+    return False
+
+
+@router.message(Command("resetme"))
+async def reset_me(m: Message, command: CommandObject):
+    if await confirmed(m, command, "/resetme", "This erases your coins, bag, reputation and place."):
+        await reset.player(m.from_user.id)
+        await m.answer("You are reset. Send /start.")
+
+
+@router.message(Command("resetworld"))
+async def reset_world(m: Message, command: CommandObject):
+    if await confirmed(m, command, "/resetworld",
+                       "This erases EVERY player, reputation, bag, rumor and memory. "
+                       "Payments, paid actions and custom characters are kept."):
+        await reset.world()
+        await m.answer("The world is reset. Send /start.")
 
 
 @router.message(Command("tick"))

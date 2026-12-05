@@ -35,6 +35,8 @@ TICK_MINUTES = int(env("TICK_MINUTES", "30" if os.name == "nt" else "0") or 0)
 APP_PORT = int(env("APP_PORT", "8000"))
 SEASON_START = env("SEASON_START", "2026-12-05")  # Day 1 of the first monsoon season (UTC)
 
+CUSTOM_NPC_STARS = int(env("CUSTOM_NPC_STARS", "250"))
+
 WORLD_ID = 1
 FREE_ACTIONS = 15
 REFILL_ACTIONS = 15

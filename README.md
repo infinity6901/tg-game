@@ -42,6 +42,12 @@ Existing database: run `sql/04_lore_v11.sql` once as root. Timeline claims are c
 (`app/lore.py`) in dialogue, rumors, ticker events and memory; unusual wording can slip through.
 Secrets stay out of the shared system prompt so they are not exposed below reputation 10.
 
+## Resets and custom characters
+GM `/resetme` and `/resetworld` need a second `... confirm` message. Ledger history is never deleted.
+Custom characters: run `sql/05_custom_npc.sql` once as root. Players use `/createnpc` (needs `ADMIN_ID`
+and `SUPPORT_CONTACT`), pay `CUSTOM_NPC_STARS`, and the GM uses `/pending`, `/approve`, `/reject`
+(refunds). The GM creates for free and without review.
+
 ## Test Stars
 Use Telegram's test environment (separate bot token; the Bot API server must be pointed at test mode),
 or buy once for real and refund with `refundStarPayment`. This code uses the production API by default.
@@ -57,7 +63,7 @@ or buy once for real and refund with `refundStarPayment`. This code uses the pro
 ## Not built yet
 /trade, /investigate, trust quests, mystery arcs, reputation -10
 bad rumor,
-Supporter Pass, custom NPCs, private realms (WORLD_ID is fixed at 1), Mini App.
+Supporter Pass, private realms (WORLD_ID is fixed at 1), Mini App.
 
 ## Limits
 The lore and rumor filters are word-based heuristics; they will not catch every invention.

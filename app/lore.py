@@ -30,3 +30,13 @@ def breaks_timeline(text, speaker=None):
         return False
     pattern = _SELF_ANY + ("|" + _SELF[speaker] if speaker in _SELF else "")
     return re.search(pattern, text, re.I) is not None
+
+
+def claims_past(text, age, name):
+    """For new characters: does the text say they lived the Company night in a way their age forbids?"""
+    if age >= 65:
+        return False
+    if age >= 50 and re.search(r"\b(child|boy|girl|baby|young)\b", text, re.I):
+        return False
+    who = rf"\b(?:I|he|she|they|{re.escape(name)}) (?:was|were|worked|served|delivered|captained|saw|survived|pulled)\b"
+    return re.search(rf"{who}[^.!?]*\b{_ERA}|\b{_ERA}\b[^.!?]*{who}", text, re.I) is not None
