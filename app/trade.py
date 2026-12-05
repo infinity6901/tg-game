@@ -1,7 +1,7 @@
 """Buying and selling. The model may only propose a deal; prices, coins and the bag are decided here."""
 import time
 
-from . import config, db
+from . import config, db, stall
 
 W = config.WORLD_ID
 SOLD_AT = {"salt_bazaar": ("tea", "salt", "rope", "lamp_oil"), "docks": ("fish",)}
@@ -25,6 +25,22 @@ async def _tea_free(pid):
     return bool(r and r["score"] >= 10)
 
 
+def find(items, word):
+    """An item id from what the player typed: an id or a name."""
+    key = " ".join(word.lower().replace("_", " ").split())
+    for item_id, i in items.items():
+        if word == item_id or key in (item_id.replace("_", " "), i["name"].lower()):
+            return item_id
+    return None
+
+
+async def _goods(location_id):
+    """Catalog plus the stalls here, and the ids that can be bought here."""
+    items, offers = await _items(), await stall.here(location_id)
+    items.update(offers)
+    return items, [*SOLD_AT.get(location_id, ()), *offers]
+
+
 async def unit_price(pid, item, side):
     if side == "sell":
         return item["price"] * SELL_PERCENT // 100
@@ -37,9 +53,15 @@ async def shop(pid):
     p = await _player(pid)
     if not p:
         return "Send /start first."
-    items = await _items()
-    stock = [items[i] for i in SOLD_AT.get(p["location_id"], ()) if i in items]
-    buy = [f"  {i['item_id']}: {await unit_price(pid, i, 'buy')}" for i in stock] or ["  nothing here"]
+    items, stock = await _goods(p["location_id"])
+    buy = []
+    for key in stock:
+        i = items.get(key)
+        if i and "seller" in i:
+            buy.append(f"  {i['name']}: {i['price']} ({i['kind']}, from {i['seller']})")
+        elif i:
+            buy.append(f"  {key}: {await unit_price(pid, i, 'buy')}")
+    buy = buy or ["  nothing here"]
     sell = [f"  {i}: {await unit_price(pid, items[i], 'sell')}" for i in SELLABLE if i in items]
     return (f"For sale here (coins):\n" + "\n".join(buy) + "\n\nTraders pay you:\n" + "\n".join(sell)
             + f"\n\nYou have {p['coins']} coins.\n/buy rope 2\n/sell fish 1")
@@ -51,15 +73,18 @@ async def propose(pid, side, wanted):
     p = await _player(pid)
     if not p:
         return "Send /start first."
-    items = await _items()
-    allowed = SOLD_AT.get(p["location_id"], ()) if side == "buy" else SELLABLE
+    items, stock = await _goods(p["location_id"])
+    allowed = stock if side == "buy" else SELLABLE
     basket = {}
-    for item_id, qty in wanted:
-        if item_id not in items or item_id not in allowed:
-            return f"You cannot {side} '{item_id}' here. See /shop."
+    for word, qty in wanted:
+        item_id = find({k: v for k, v in items.items() if k in allowed}, word)
+        if not item_id:
+            return f"You cannot {side} '{word}' here. See /shop."
         basket[item_id] = basket.get(item_id, 0) + qty
     if not basket or not all(1 <= q <= MAX_QTY for q in basket.values()):
         return f"Choose between 1 and {MAX_QTY} of each item."
+    if any(items[i].get("kind") == "service" and q != 1 for i, q in basket.items()):
+        return "Book a service one at a time."
     lines, total = [], 0
     for item_id, qty in basket.items():
         each = await unit_price(pid, items[item_id], side)
@@ -83,11 +108,15 @@ def drop(pid):
     return _offers.pop(pid, None) is not None
 
 
-async def confirm(pid):
+async def confirm(pid, paid_for=None):
+    """paid_for, if given, collects (npc_id, name, kind) for stall purchases."""
+    paid_for = [] if paid_for is None else paid_for
     if not waiting(pid):
         return "There is no deal waiting. See /shop."
     side, basket, total, place, _ = _offers.pop(pid)  # popped first, so a double yes pays once
-    items = await _items()
+    items, stock = await _goods(place)
+    if side == "buy" and not all(i in stock for i in basket):
+        return "That is no longer on offer here. See /shop."
     now = 0
     for item_id, qty in basket.items():
         now += qty * await unit_price(pid, items[item_id], side)
@@ -109,6 +138,8 @@ async def confirm(pid):
                     return f"You do not have {qty} x {items[item_id]['name']}."
         sign = 1 if side == "buy" else -1
         for item_id, qty in basket.items():
+            if items[item_id].get("kind") == "service":
+                continue
             if side == "buy":
                 await cur.execute("INSERT INTO inventories VALUES (%s,%s,%s,%s) "
                                   "ON DUPLICATE KEY UPDATE qty=qty+%s", (W, pid, item_id, qty, qty))
@@ -117,5 +148,8 @@ async def confirm(pid):
                                   "AND item_id=%s", (qty, W, pid, item_id))
         await cur.execute("UPDATE players SET coins=coins-%s WHERE world_id=%s AND player_id=%s",
                           (sign * total, W, pid))
+    for item_id in basket:
+        if "seller" in items[item_id]:
+            paid_for.append((items[item_id]["npc_id"], items[item_id]["name"], items[item_id]["kind"]))
     done = "Bought. Paid" if side == "buy" else "Sold. Received"
     return f"{done} {total} coins. You now have {p['coins'] - sign * total}. See /inventory."

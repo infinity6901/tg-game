@@ -75,3 +75,6 @@ The lore and rumor filters are word-based heuristics; they will not catch every 
 
 ## Trading
 `/shop` lists goods here, `/buy rope 2`, `/sell fish 1`, then reply `yes` or `/pay`. NPCs can propose a deal in chat; only the game moves coins and goods. The single currency is coins. Traders pay 80% of the price. Tea cannot be resold.
+
+## Stalls
+Run `sql/07_stalls.sql` once as root. `/createnpc` asks what the character sells (up to 3, `name, price, item or service`, 1 to 100 coins). Invented goods cannot be resold, characters under 18 cannot sell services, and coins paid go to no player. GM: `/setstall`, `/setitem`, `/setplace`, `/setnpc`, `/setprice`, `/settide`, `/setweather`.

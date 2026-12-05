@@ -6,7 +6,7 @@ from aiogram import Bot, F, Router
 from aiogram.filters import Command, CommandObject
 from aiogram.types import LabeledPrice, Message, PreCheckoutQuery
 
-from . import config, db, game, lore
+from . import config, db, game, lore, stall
 from .schemas import BANNED
 
 W = config.WORLD_ID
@@ -23,6 +23,8 @@ STEPS = [  # field, question, max length
     ("backstory", "Their backstory?", 250),
     ("public_goal", "A goal everyone knows?", 200),
     ("secret", "A secret, shared only with trusted players?", 400),
+    ("stall", "What do they sell? Up to 3, one per line:\nname, price, item or service\n"
+              "Example:\nNeck massage, 5, service\nShell charm, 3, item\nOr send none.", 200),
 ]
 _forms = {}  # player_id -> dict of answers; in memory, a restart clears it
 
@@ -33,6 +35,10 @@ def slug(name):
 
 def check(field, value, limit, data):
     """Returns (clean value, None) or (None, problem)."""
+    if field == "stall":
+        if len(value) > limit:
+            return None, f"Please keep it under {limit} characters."
+        return stall.parse(value, data["age"])
     value = " ".join(value.split())
     if not value or len(value) > limit:
         return None, f"Please keep it between 1 and {limit} characters."
@@ -65,8 +71,9 @@ async def create(m: Message):
         return await m.answer("Custom characters are not open yet.")
     try:
         await db.one("SELECT 1 FROM npc_submissions LIMIT 1")
+        await db.one("SELECT 1 FROM npc_stall_requests LIMIT 1")
     except Exception:
-        log.exception("run sql/05_custom_npc.sql")
+        log.exception("run sql/05_custom_npc.sql and sql/07_stalls.sql")
         return await m.answer("Custom characters are not set up yet.")
     _forms[pid] = {}
     fee = "free for the GM" if pid == config.ADMIN_ID else f"{config.CUSTOM_NPC_STARS} Stars, after review of your answers"
@@ -94,7 +101,7 @@ async def answer(m: Message, bot: Bot):
     data[field] = value
     if len(data) < len(STEPS):
         return await m.answer(STEPS[len(data)][1])
-    await m.answer("\n".join(f"{k}: {v}" for k, v in data.items()) +
+    await m.answer("\n".join(f"{k}: {stall.show(v) if k == 'stall' else v}" for k, v in data.items()) +
                    "\n\nThis cannot be edited later. Send yes to submit, or /cancel.")
 
 
@@ -110,6 +117,7 @@ async def submit(m: Message, bot: Bot, d):
             (W, pid, "pending" if gm else "draft", slug(d["name"]), d["name"], d["age"], d["location_id"],
              d["personality"], d["backstory"], d["public_goal"], d["secret"]))
         sid = cur.lastrowid
+        await cur.execute("INSERT INTO npc_stall_requests VALUES (%s,%s,%s)", (W, sid, stall.show(d["stall"])))
     if gm:
         return await m.answer(await go_live(sid) or "Could not add the character.")
     await bot.send_invoice(
@@ -132,6 +140,10 @@ async def go_live(sid):
             (W, s["npc_id"], s["name"], s["location_id"], text, s["public_goal"], s["secret"], s["creator_user_id"]))
         if cur.rowcount == 0:
             return None  # name taken meanwhile; reject it to refund
+        await cur.execute("SELECT offers FROM npc_stall_requests WHERE world_id=%s AND submission_id=%s", (W, sid))
+        wanted = await cur.fetchone()
+        if wanted:
+            await stall.save(cur, s["npc_id"], stall.parse(wanted["offers"], s["age"])[0] or [])
         await cur.execute("INSERT IGNORE INTO summaries VALUES (%s,'npc',%s,%s,'[]')",
                           (W, s["npc_id"], f"{s['name']} wants to: {s['public_goal']} Newly arrived."))
         await cur.execute("UPDATE npc_submissions SET status='approved' WHERE id=%s", (sid,))
@@ -185,8 +197,11 @@ async def pending(m: Message):
     if not rows:
         return await m.answer("Nothing to review.")
     for s in rows:
+        wanted = await db.one("SELECT offers FROM npc_stall_requests WHERE world_id=%s AND submission_id=%s",
+                              (W, s["id"]))
         await m.answer(f"#{s['id']} {s['name']}, {s['age']}, {s['location_id']}\nBehaviour: {s['personality']}\n"
-                       f"Backstory: {s['backstory']}\nGoal: {s['public_goal']}\nSecret: {s['secret']}\n\n"
+                       f"Backstory: {s['backstory']}\nGoal: {s['public_goal']}\nSecret: {s['secret']}\n"
+                       f"Sells: {wanted['offers'] if wanted else 'none'}\n\n"
                        f"/approve {s['id']}   /reject {s['id']}")
 
 

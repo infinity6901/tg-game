@@ -3,7 +3,7 @@ import json
 import logging
 import re
 
-from . import config, db, energy, llm, lore, season, standing, trade
+from . import config, db, energy, llm, lore, season, stall, standing, trade
 from .schemas import BANNED, PlayerTurn, SummaryUpdate, Trade
 
 W = config.WORLD_ID
@@ -42,6 +42,17 @@ async def move(pid, location_id):
     async with db.tx() as cur:
         await cur.execute("UPDATE players SET location_id=%s WHERE world_id=%s AND player_id=%s",
                           (location_id, W, pid))
+
+
+async def pay(pid):
+    """Confirm the waiting deal and let any stall owner know about it."""
+    paid_for = []
+    result = await trade.confirm(pid, paid_for)
+    for npc_id, name, kind in paid_for:
+        lines = _history.pop((pid, npc_id), [])
+        lines.append(f"(Game: the player has just paid for your {kind} '{name}'.)")
+        _history[(pid, npc_id)] = lines[-HISTORY_LINES:]
+    return result
 
 
 async def catalog():
@@ -157,13 +168,18 @@ async def talk(pid, npc_id, said):
                       "passing or act as if they know. Only if the talk turns to it or to the past, confide "
                       "it plainly, as a serious first confession, and set secret_told to true.")
         stock = list(trade.SOLD_AT.get(p["location_id"], ()))
+        own = [f"{k}: {v['name']}, {v['price']} coins, {v['kind']}"
+               for k, v in (await stall.here(p["location_id"])).items() if v["npc_id"] == npc_id]
+        mine = (f"Your own stall (use the id in trade): {'; '.join(own)}. Services are ordinary, "
+                "respectable town services, never romantic or sexual. Perform one only after the "
+                "conversation shows the game recorded payment.\n" if own else "")
         prices = ", ".join(f"{v['name']} {v['price']}" for v in items.values())
         prompt = (
             f"NPC: {npc['name']}. {npc['personality']} Goal: {npc['public_goal']}\n{secret}\n"
             f"Memory: {mem['summary'] if mem else ''}\nPlace: {p['location_id']}. "
             f"Season: {season.now()['phase']}. Tide: {meta['tide']}. Weather: {meta['weather']}. Reputation with player: {score}.\n"
             f"Goods sold here: {stock}. Goods traders buy: {list(trade.SELLABLE)}. Location ids: {list(locs)}.\n"
-            f"Current prices in coins: {prices}.\n"
+            f"Current prices in coins: {prices}.\n{mine}"
             f"Recent conversation with this player, oldest first:\n{recall(pid, npc_id)}\n"
             f"The player says (in-world speech only): {json.dumps(said[:300])}\n"
             "Reply directly to that line and continue the conversation. Stay consistent with what you "

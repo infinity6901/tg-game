@@ -6,7 +6,7 @@ from aiogram import Bot, Dispatcher, F, Router
 from aiogram.filters import Command, CommandObject
 from aiogram.types import BotCommand, BotCommandScopeChat, LabeledPrice, Message, PreCheckoutQuery
 
-from . import config, custom, db, energy, game, gm, quests, season, trade, updater
+from . import config, custom, db, energy, game, gm, quests, season, stall, trade, updater
 
 W = config.WORLD_ID
 router = Router()
@@ -70,12 +70,12 @@ async def deal(m: Message, command: CommandObject):
         qty = int(words.pop())
     if not words:
         return await m.answer(f"Use: /{command.command} rope 2. See /shop.")
-    await m.answer(await trade.propose(m.from_user.id, command.command, [("_".join(words), qty)]))
+    await m.answer(await trade.propose(m.from_user.id, command.command, [(" ".join(words), qty)]))
 
 
 @router.message(Command("pay"))
 async def pay(m: Message):
-    await m.answer(await trade.confirm(m.from_user.id))
+    await m.answer(await game.pay(m.from_user.id))
 
 
 @router.message(Command("quest"))
@@ -182,7 +182,7 @@ async def chat(m: Message):
     word = m.text.strip().lower().rstrip(".!")
     if trade.waiting(m.from_user.id):
         if word in ("yes", "y", "pay", "deal"):
-            return await m.answer(await trade.confirm(m.from_user.id))
+            return await m.answer(await game.pay(m.from_user.id))
         if word in ("no", "n"):
             trade.drop(m.from_user.id)
             return await m.answer("Deal cancelled.")
@@ -202,7 +202,8 @@ async def status(m: Message):
     inv = await db.rows("SELECT item_id,qty FROM inventories WHERE world_id=%s AND player_id=%s AND qty>0", (W, pid))
     rep = await db.rows("SELECT npc_id,score FROM reputation WHERE world_id=%s AND player_id=%s", (W, pid))
     actions = "unlimited (GM)" if energy.is_gm(pid) else f"{free} free, {paid} paid"
-    bag = ", ".join(f"{i['item_id']} x{i['qty']}" for i in inv) or "empty"
+    made = await stall.names()
+    bag = ", ".join(f"{made.get(i['item_id'], i['item_id'])} x{i['qty']}" for i in inv) or "empty"
     reps = ", ".join(f"{r['npc_id']} {r['score']}" for r in rep) or "stranger"
     await m.answer(f"Coins: {p['coins']}\nActions: {actions}\n"
                    f"Place: {p['location_id']}\nBag: {bag}\nReputation: {reps}")
