@@ -5,6 +5,10 @@ from . import config, db
 W = config.WORLD_ID
 
 
+def is_gm(pid):
+    return bool(config.ADMIN_ID) and pid == config.ADMIN_ID
+
+
 def today():
     return datetime.now(timezone.utc).date()
 
@@ -32,7 +36,10 @@ async def _change(cur, pid, day, used, paid, delta, reason):
 
 
 async def spend(pid):
-    """Returns 'free', 'paid', or None when the player is out."""
+    """Returns 'free', 'paid', or None when the player is out.
+    The GM gets 'gm' and is never charged."""
+    if is_gm(pid):
+        return "gm"
     day = today()
     async with db.tx() as cur:
         r = await _row(cur, pid, day)
@@ -46,6 +53,8 @@ async def spend(pid):
 
 
 async def refund(pid, source):
+    if source == "gm":
+        return
     day = today()
     async with db.tx() as cur:
         await _row(cur, pid, day)

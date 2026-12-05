@@ -4,9 +4,9 @@ import time
 
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.filters import Command, CommandObject
-from aiogram.types import BotCommand, LabeledPrice, Message, PreCheckoutQuery
+from aiogram.types import BotCommand, BotCommandScopeChat, LabeledPrice, Message, PreCheckoutQuery
 
-from . import config, db, energy, game, updater
+from . import config, db, energy, game, gm, updater
 
 W = config.WORLD_ID
 router = Router()
@@ -26,6 +26,8 @@ def chatting_with(pid):
 
 
 def limited(pid):
+    if energy.is_gm(pid):
+        return False
     now = time.monotonic()
     if len(_last) > 5000:
         _last.clear()
@@ -153,9 +155,10 @@ async def status(m: Message):
     free, paid = await energy.left(pid)
     inv = await db.rows("SELECT item_id,qty FROM inventories WHERE world_id=%s AND player_id=%s AND qty>0", (W, pid))
     rep = await db.rows("SELECT npc_id,score FROM reputation WHERE world_id=%s AND player_id=%s", (W, pid))
+    actions = "unlimited (GM)" if energy.is_gm(pid) else f"{free} free, {paid} paid"
     bag = ", ".join(f"{i['item_id']} x{i['qty']}" for i in inv) or "empty"
     reps = ", ".join(f"{r['npc_id']} {r['score']}" for r in rep) or "stranger"
-    await m.answer(f"Coins: {p['coins']}\nActions: {free} free, {paid} paid\n"
+    await m.answer(f"Coins: {p['coins']}\nActions: {actions}\n"
                    f"Place: {p['location_id']}\nBag: {bag}\nReputation: {reps}")
 
 
@@ -209,10 +212,15 @@ async def set_commands(bot: Bot):
                 ("inventory", "Check your bag"), ("rumors", "Latest town rumors")]
     if config.SUPPORT_CONTACT:  # payments are open only with a support contact
         commands += [("refill", "Buy more actions"), ("paysupport", "Help with a payment")]
-    await bot.set_my_commands([BotCommand(command=c, description=d) for c, d in commands])
+    menu = [BotCommand(command=c, description=d) for c, d in commands]
+    await bot.set_my_commands(menu)
+    if config.ADMIN_ID:  # only the GM's chat shows the GM commands
+        extra = [BotCommand(command=c, description=d) for c, d in gm.COMMANDS]
+        await bot.set_my_commands(menu + extra, scope=BotCommandScopeChat(chat_id=config.ADMIN_ID))
 
 
 def build():
     bot, dp = Bot(config.BOT_TOKEN), Dispatcher()
+    dp.include_router(gm.router)
     dp.include_router(router)
     return bot, dp

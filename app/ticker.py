@@ -12,7 +12,7 @@ WEATHER = ["clear", "light rain", "heavy rain", "storm", "fog"]
 WEIGHTS = [20, 35, 25, 10, 10]
 
 
-async def run_tick():
+async def run_tick(force=False):
     # GET_LOCK is server-wide, so each world gets its own name
     async with db.pool.acquire() as conn:
         async with conn.cursor() as cur:
@@ -20,20 +20,20 @@ async def run_tick():
             if (await cur.fetchone())[0] != 1:
                 return {"status": "locked"}
         try:
-            return await _tick(conn)
+            return await _tick(conn, force)
         finally:
             async with conn.cursor() as cur:
                 await cur.execute("SELECT RELEASE_LOCK(%s)", (f"world_tick_{W}",))
 
 
-async def _tick(conn):
+async def _tick(conn, force):
     # uses the lock-holding connection throughout the main work
     async with db.tx(conn) as cur:
         await cur.execute(
             "SELECT tide, last_tick_at > UTC_TIMESTAMP() - INTERVAL %s MINUTE AS recent "
             "FROM world_meta WHERE world_id=%s", (config.TICK_MIN_GAP_MIN, W))
         meta = await cur.fetchone()
-        if meta["recent"]:
+        if meta["recent"] and not force:
             return {"status": "too_soon"}
         await cur.execute("SELECT npc_id,name,location_id FROM npcs WHERE world_id=%s "
                           "ORDER BY last_updated_at LIMIT 3", (W,))

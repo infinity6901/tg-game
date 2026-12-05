@@ -24,6 +24,10 @@ the repo, installs changed requirements, checks that the app imports (otherwise 
 SQL changes are never applied automatically. Anyone who can push to this repo can run code on your machine.
 Use one supervisor only: with systemd, let it start `run.sh`.
 
+## GM mode
+The `ADMIN_ID` account has unlimited actions and no cooldown, plus `/gm`, `/setcoins`, `/setrep`,
+`/tick` and `/update`. The GM plays in the live world: talks and ticks affect shared rumors and memory.
+
 ## Test Stars
 Use Telegram's test environment (separate bot token; the Bot API server must be pointed at test mode),
 or buy once for real and refund with `refundStarPayment`. This code uses the production API by default.

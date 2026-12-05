@@ -147,6 +147,8 @@ async def talk(pid, npc_id, said):
         return CANNED
     # reply now; memory updates make their own LLM calls, so they run afterwards
     happened = f"{p['name']} said '{said[:100]}'. {npc['name']} replied '{turn.dialogue[:150]}'."
+    if score >= 10:  # the reply may hold the secret; keep it out of memory shared with others
+        happened = f"{p['name']} had a private talk with {npc['name']}."
     task = asyncio.create_task(remember_talk(npc_id, p, npc["name"], happened))
     _tasks.add(task)
     task.add_done_callback(_tasks.discard)
