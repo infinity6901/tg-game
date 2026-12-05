@@ -5,7 +5,7 @@ INSERT IGNORE INTO locations VALUES
 (1,'docks','The Docks','Muddy wooden piers, nets, gulls, tar. The locked warehouse sits at the far end.'),
 (1,'lighthouse','The Lighthouse','Stone tower on the cliff, 80 steps up. The lamp still burns.');
 INSERT IGNORE INTO npcs (world_id,npc_id,name,location_id,personality,public_goal,secret) VALUES
-(1,'meera','Meera','salt_bazaar','Tea stall owner, 34. Warm, sharp, funny. Offers tea first, calls everyone beta.','Keep the bazaar independent and prices fair.','She was the runner who delivered the letter that made the Company leave. She regrets it and fears they will return.'),
+(1,'meera','Meera','salt_bazaar','Tea stall owner, 34. Warm, sharp, funny. Offers tea first, calls everyone beta.','Keep the bazaar independent and prices fair.','Her mother was the runner who delivered the letter that made the Company leave. Meera inherited the secret and the guilt, and fears the Company will return.'),
 (1,'rafi','Captain Rafi','docks','Retired smuggler, 52. Loud, charming, sea metaphors. Goes quiet about the wreck.','Reopen the old northern trade route.','He captained the Meenakshi the night it wrecked, survived, and blames himself.'),
 (1,'inaya','Guard Inaya','docks','Town guard, 28. Strict, fair, tired. Short direct sentences.','Keep curfew, stop smuggling, protect the warehouse.','Her father was paid by the Company to stay silent. She hid his payment ledger.'),
 (1,'das','Keeper Das','lighthouse','Lighthouse keeper, 71. Quiet, poetic, speaks of light and weather, at most 2 sentences.','Keep the lamp lit and watch the wreck.','He saw a small boat leave the warehouse the night the Company left, then tore that page from his log.');

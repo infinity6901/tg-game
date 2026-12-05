@@ -17,6 +17,18 @@ def is_greeting(text):
     return bool(GREETING.fullmatch(text.strip()))
 
 
+async def secret_was_told(pid, npc_id):
+    return await db.one(
+        "SELECT 1 FROM neel_ledger.energy_transactions WHERE world_id=%s AND player_id=%s "
+        "AND reason=%s LIMIT 1", (W, pid, f"told:{npc_id}"[:32])) is not None
+
+
+async def mark_secret_told(cur, pid, npc_id):
+    await cur.execute(
+        "INSERT INTO neel_ledger.energy_transactions (world_id,player_id,delta,reason) "
+        "VALUES (%s,%s,0,%s)", (W, pid, f"told:{npc_id}"[:32]))
+
+
 async def gained_today(cur, pid, npc_id):
     await cur.execute(
         "SELECT 1 FROM neel_ledger.energy_transactions WHERE world_id=%s AND player_id=%s "

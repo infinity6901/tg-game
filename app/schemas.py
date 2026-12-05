@@ -26,6 +26,7 @@ class PlayerTurn(Strict):
     item_change: Optional[ItemChange]
     new_rumor: Optional[str]
     location_hint: Optional[str]
+    secret_told: bool = False  # optional: true when this reply confides the secret
 
     @field_validator("dialogue")
     @classmethod

@@ -150,8 +150,16 @@ async def talk(pid, npc_id, said):
                          (W, pid, npc_id))
         score = r["score"] if r else 0
         # the secret is not even sent to the model until it is earned
-        secret = f"You may now share your secret: {npc['secret']}" if score >= 10 else \
-            "You have private matters you will not discuss. Deflect."
+        told = score >= 10 and await standing.secret_was_told(pid, npc_id)
+        if score < 10:
+            secret = "You have private matters you will not discuss. Deflect."
+        elif told:
+            secret = (f"Your secret: {npc['secret']} You have ALREADY confided it to this player. "
+                      "Speak of it as something they know; do not reveal it again as news.")
+        else:
+            secret = (f"Your secret: {npc['secret']} You have NEVER told this player. Do not mention it in "
+                      "passing or act as if they know. Only if the talk turns to it or to the past, confide "
+                      "it plainly, as a serious first confession, and set secret_told to true.")
         grantable = [i for i, v in items.items() if v["found_at"] == p["location_id"]]
         prompt = (
             f"NPC: {npc['name']}. {npc['personality']} Goal: {npc['public_goal']}\n{secret}\n"
@@ -166,13 +174,17 @@ async def talk(pid, npc_id, said):
             "and do not invent past events.\n"
             'Return JSON: {"dialogue": "max 280 chars", "reputation_delta": int -5..5, '
             '"item_change": {"item_id": str, "delta": 1 or -1} or null, '
-            '"new_rumor": str under 140 chars or null, "location_hint": location id or null}')
+            '"new_rumor": str under 140 chars or null, "location_hint": location id or null, '
+            '"secret_told": true only if this reply confides your secret, else false}')
         smart = source == "paid"
         turn = await llm.ask(PlayerTurn, prompt, config.MODEL_SMART if smart else config.MODEL_CHEAP)
         if not turn:
             await energy.refund(pid, source)
             return CANNED
         before, after = await apply_turn(p, npc, said, turn, items, locs)
+        if score >= 10 and not told and turn.secret_told:
+            async with db.tx() as cur:
+                await standing.mark_secret_told(cur, pid, npc_id)
         note_lines(pid, npc_id, said, npc["name"], turn.dialogue)
     except Exception:
         log.exception("turn failed")
