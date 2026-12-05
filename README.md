@@ -72,3 +72,6 @@ Supporter Pass, private realms (WORLD_ID is fixed at 1), Mini App.
 
 ## Limits
 The lore and rumor filters are word-based heuristics; they will not catch every invention.
+
+## Trading
+`/shop` lists goods here, `/buy rope 2`, `/sell fish 1`, then reply `yes` or `/pay`. NPCs can propose a deal in chat; only the game moves coins and goods. The single currency is coins. Traders pay 80% of the price. Tea cannot be resold.

@@ -27,6 +27,7 @@ class PlayerTurn(Strict):
     new_rumor: Optional[str]
     location_hint: Optional[str]
     secret_told: bool = False  # optional: true when this reply confides the secret
+    trade: Optional[dict] = None  # a proposed deal; checked separately so a bad one is only ignored
 
     @field_validator("dialogue")
     @classmethod
@@ -39,6 +40,16 @@ class PlayerTurn(Strict):
     @classmethod
     def clamp(cls, v):
         return max(-5, min(5, v))
+
+
+class TradeLine(Strict):
+    item_id: str
+    qty: StrictInt
+
+
+class Trade(Strict):
+    side: Literal["buy", "sell"]
+    items: list[TradeLine] = Field(min_length=1, max_length=8)
 
 
 class PriceChange(Strict):

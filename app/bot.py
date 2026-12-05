@@ -6,7 +6,7 @@ from aiogram import Bot, Dispatcher, F, Router
 from aiogram.filters import Command, CommandObject
 from aiogram.types import BotCommand, BotCommandScopeChat, LabeledPrice, Message, PreCheckoutQuery
 
-from . import config, custom, db, energy, game, gm, quests, season, updater
+from . import config, custom, db, energy, game, gm, quests, season, trade, updater
 
 W = config.WORLD_ID
 router = Router()
@@ -43,7 +43,7 @@ async def start(m: Message):
     await m.answer(
         "You arrive on a small river boat with 20 coins, a cloth bag, and a letter:\n"
         "'Find out what happened to the Meenakshi. Do not trust the Company ledger.'\n\n"
-        "/time /map\n/explore salt_bazaar | docks | lighthouse\n/talk meera (then just type, /bye to leave)\n/status /inventory /rumors /refill")
+        "/time /map\n/explore salt_bazaar | docks | lighthouse\n/talk meera (then just type, /bye to leave)\n/shop /buy /sell\n/status /inventory /rumors /refill")
 
 
 @router.message(Command("time"))
@@ -55,6 +55,27 @@ async def clock(m: Message):  # free
     await m.answer(f"Season {c['season']}, Day {c['day']} of 30: {c['phase']}\n{c['hint']}\n"
                    f"Tide: {meta['tide']}. Weather: {meta['weather']}.\n\nPrices (coins):\n{prices}\n\n"
                    "A new day begins at 00:00 UTC.")
+
+
+@router.message(Command("shop"))
+async def shop(m: Message):  # free: no energy, no LLM
+    await m.answer(await trade.shop(m.from_user.id))
+
+
+@router.message(Command("buy", "sell"))
+async def deal(m: Message, command: CommandObject):
+    words = (command.args or "").lower().split()
+    qty = 1
+    if words and words[-1].isdigit():
+        qty = int(words.pop())
+    if not words:
+        return await m.answer(f"Use: /{command.command} rope 2. See /shop.")
+    await m.answer(await trade.propose(m.from_user.id, command.command, [("_".join(words), qty)]))
+
+
+@router.message(Command("pay"))
+async def pay(m: Message):
+    await m.answer(await trade.confirm(m.from_user.id))
 
 
 @router.message(Command("quest"))
@@ -158,6 +179,13 @@ async def self_update(m: Message):  # takes no arguments: only pulls the configu
 # plain text (not a command) goes to whoever you are talking with
 @router.message(F.text, ~F.text.startswith("/"))
 async def chat(m: Message):
+    word = m.text.strip().lower().rstrip(".!")
+    if trade.waiting(m.from_user.id):
+        if word in ("yes", "y", "pay", "deal"):
+            return await m.answer(await trade.confirm(m.from_user.id))
+        if word in ("no", "n"):
+            trade.drop(m.from_user.id)
+            return await m.answer("Deal cancelled.")
     npc_id = chatting_with(m.from_user.id)
     if not npc_id:
         return await m.answer("You are not talking with anyone. See /map, then /talk <name>.")
@@ -228,6 +256,8 @@ async def set_commands(bot: Bot):
     commands = [("start", "Arrive in Neelbandar"), ("time", "Day, season, tide and prices"), ("map", "Places and who is there"), ("explore", "Visit a place: /explore docks"),
                 ("talk", "Start a conversation: /talk meera"), ("bye", "End the conversation"), ("status", "Coins, actions, reputation"),
                 ("inventory", "Check your bag"), ("rumors", "Latest town rumors"), ("quest", "Your errand"),
+                ("shop", "Goods and prices here"), ("buy", "Buy: /buy rope 2"),
+                ("sell", "Sell: /sell fish 1"), ("pay", "Confirm a waiting deal"),
                 ("createnpc", "Create your own character"), ("cancel", "Cancel character creation")]
     if config.SUPPORT_CONTACT:  # payments are open only with a support contact
         commands += [("refill", "Buy more actions"), ("paysupport", "Help with a payment")]

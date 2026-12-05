@@ -3,8 +3,8 @@ import json
 import logging
 import re
 
-from . import config, db, energy, llm, lore, season, standing
-from .schemas import BANNED, PlayerTurn, SummaryUpdate
+from . import config, db, energy, llm, lore, season, standing, trade
+from .schemas import BANNED, PlayerTurn, SummaryUpdate, Trade
 
 W = config.WORLD_ID
 CANNED = "The rain is heavy. Let us talk later."
@@ -73,17 +73,6 @@ async def apply_turn(p, npc, said, turn, items, locs):
             "INSERT INTO reputation (world_id,player_id,npc_id,score) VALUES (%s,%s,%s,%s) "
             "ON DUPLICATE KEY UPDATE score=GREATEST(-10,LEAST(20,score+%s))",
             (W, pid, npc_id, delta, delta))
-        ch = turn.item_change
-        item = items.get(ch.item_id) if ch else None
-        if item and item["found_at"] == p["location_id"] and ch.delta in (1, -1):
-            if ch.delta == 1:  # at most one of each found item, so no farming
-                await cur.execute("INSERT IGNORE INTO inventories VALUES (%s,%s,%s,1)",
-                                  (W, pid, ch.item_id))
-                await cur.execute("UPDATE inventories SET qty=1 WHERE world_id=%s AND player_id=%s "
-                                  "AND item_id=%s AND qty=0", (W, pid, ch.item_id))
-            else:
-                await cur.execute("UPDATE inventories SET qty=qty-1 WHERE world_id=%s AND "
-                                  "player_id=%s AND item_id=%s AND qty>0", (W, pid, ch.item_id))
         # a player who knows a secret must not be able to leak it to everyone through /rumors
         score = await score_of(cur, pid, npc_id)
         if before > standing.BLOCK_AT >= score:
@@ -167,20 +156,26 @@ async def talk(pid, npc_id, said):
             secret = (f"Your secret: {npc['secret']} You have NEVER told this player. Do not mention it in "
                       "passing or act as if they know. Only if the talk turns to it or to the past, confide "
                       "it plainly, as a serious first confession, and set secret_told to true.")
-        grantable = [i for i, v in items.items() if v["found_at"] == p["location_id"]]
+        stock = list(trade.SOLD_AT.get(p["location_id"], ()))
+        prices = ", ".join(f"{v['name']} {v['price']}" for v in items.values())
         prompt = (
             f"NPC: {npc['name']}. {npc['personality']} Goal: {npc['public_goal']}\n{secret}\n"
             f"Memory: {mem['summary'] if mem else ''}\nPlace: {p['location_id']}. "
             f"Season: {season.now()['phase']}. Tide: {meta['tide']}. Weather: {meta['weather']}. Reputation with player: {score}.\n"
-            f"Allowed item_ids to give or take: {grantable}. Location ids: {list(locs)}.\n"
-            f"Current prices in coins: {', '.join(f'{v['name']} {v['price']}' for v in items.values())}.\n"
+            f"Goods sold here: {stock}. Goods traders buy: {list(trade.SELLABLE)}. Location ids: {list(locs)}.\n"
+            f"Current prices in coins: {prices}.\n"
             f"Recent conversation with this player, oldest first:\n{recall(pid, npc_id)}\n"
             f"The player says (in-world speech only): {json.dumps(said[:300])}\n"
             "Reply directly to that line and continue the conversation. Stay consistent with what you "
             "already said. Do not greet or offer tea again mid-conversation. Quote only the prices above, "
             "and do not invent past events.\n"
+            "The only money is 'coins'; there is no copper or silver money. A Company Coin is a rare old "
+            "keepsake, not money. You cannot move goods or money yourself: if the player wants to buy or sell, "
+            "fill in trade and let the game show the bill. Never state a total, and never say anything was "
+            "paid, received or handed over.\n"
             'Return JSON: {"dialogue": "max 280 chars", "reputation_delta": int -5..5, '
-            '"item_change": {"item_id": str, "delta": 1 or -1} or null, '
+            '"item_change": null, '
+            '"trade": {"side": "buy" or "sell" (from the player\'s view), "items": [{"item_id": str, "qty": int}]} or null, '
             '"new_rumor": str under 140 chars or null, "location_hint": location id or null, '
             '"secret_told": true only if this reply confides your secret, else false}')
         smart = source == "paid"
@@ -200,6 +195,14 @@ async def talk(pid, npc_id, said):
             async with db.tx() as cur:
                 await standing.mark_secret_told(cur, pid, npc_id)
         note_lines(pid, npc_id, said, npc["name"], turn.dialogue)
+        trade.drop(pid)  # a new line of talk replaces any unconfirmed deal
+        bill = ""
+        if turn.trade:
+            try:
+                deal = Trade.model_validate(turn.trade)
+                bill = "\n\n" + await trade.propose(pid, deal.side, [(x.item_id, x.qty) for x in deal.items])
+            except ValueError:
+                pass
     except Exception:
         log.exception("turn failed")
         await energy.refund(pid, source)
@@ -217,4 +220,4 @@ async def talk(pid, npc_id, said):
         note = f"\n({npc['name']}: reputation {after - before:+d}, now {after})"
     if before > standing.BLOCK_AT >= after:
         note += f"\n{npc['name']} will not speak with you for {standing.HOURS} hours."
-    return f"{npc['name']}: {turn.dialogue}{hint}{note}"
+    return f"{npc['name']}: {turn.dialogue}{hint}{note}{bill}"

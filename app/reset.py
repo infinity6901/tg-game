@@ -1,5 +1,5 @@
 """Testing resets. Billing history and paid actions are always kept (the app cannot delete ledger rows)."""
-from . import config, db, energy, game
+from . import config, db, energy, game, trade
 
 W = config.WORLD_ID
 HOME = {"meera": "salt_bazaar", "rafi": "docks", "inaya": "docks", "das": "lighthouse"}
@@ -19,6 +19,7 @@ async def player(pid):
         for table in ("players", "reputation", "inventories"):
             await cur.execute(f"DELETE FROM {table} WHERE world_id=%s AND player_id=%s", (W, pid))
         await _clear_ledger(cur, pid)
+    trade.drop(pid)
     for key in [k for k in game._history if k[0] == pid]:
         del game._history[key]
 
@@ -42,3 +43,4 @@ async def world():
                           "WHERE world_id=%s", (W,))
         await _clear_ledger(cur)
     game._history.clear()
+    trade._offers.clear()
