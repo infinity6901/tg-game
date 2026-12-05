@@ -9,6 +9,22 @@ W = config.WORLD_ID
 CANNED = "The rain is heavy. Let us talk later."
 log = logging.getLogger("game")
 _tasks = set()  # keeps background tasks alive
+# recent lines per (player, npc): private to that player, in memory only, cleared by a restart
+_history = {}
+HISTORY_LINES = 8
+HISTORY_CHATS = 500
+
+
+def recall(pid, npc_id):
+    return "\n".join(_history.get((pid, npc_id), [])) or "(nothing yet)"
+
+
+def note_lines(pid, npc_id, said, name, reply):
+    lines = _history.pop((pid, npc_id), [])
+    lines += [f"Player: {json.dumps(said[:200])}", f"{name}: {json.dumps(reply)}"]
+    _history[(pid, npc_id)] = lines[-HISTORY_LINES:]
+    if len(_history) > HISTORY_CHATS:
+        del _history[next(iter(_history))]
 
 
 async def player(pid):
@@ -142,7 +158,12 @@ async def talk(pid, npc_id, said):
             f"Memory: {mem['summary'] if mem else ''}\nPlace: {p['location_id']}. "
             f"Season: {season.now()['phase']}. Tide: {meta['tide']}. Weather: {meta['weather']}. Reputation with player: {score}.\n"
             f"Allowed item_ids to give or take: {grantable}. Location ids: {list(locs)}.\n"
+            f"Current prices in coins: {', '.join(f'{v['name']} {v['price']}' for v in items.values())}.\n"
+            f"Recent conversation with this player, oldest first:\n{recall(pid, npc_id)}\n"
             f"The player says (in-world speech only): {json.dumps(said[:300])}\n"
+            "Reply directly to that line and continue the conversation. Stay consistent with what you "
+            "already said. Do not greet or offer tea again mid-conversation. Quote only the prices above, "
+            "and do not invent past events.\n"
             'Return JSON: {"dialogue": "max 280 chars", "reputation_delta": int -5..5, '
             '"item_change": {"item_id": str, "delta": 1 or -1} or null, '
             '"new_rumor": str under 140 chars or null, "location_hint": location id or null}')
@@ -152,6 +173,7 @@ async def talk(pid, npc_id, said):
             await energy.refund(pid, source)
             return CANNED
         before, after = await apply_turn(p, npc, said, turn, items, locs)
+        note_lines(pid, npc_id, said, npc["name"], turn.dialogue)
     except Exception:
         log.exception("turn failed")
         await energy.refund(pid, source)
