@@ -48,6 +48,11 @@ Custom characters: run `sql/05_custom_npc.sql` once as root. Players use `/creat
 and `SUPPORT_CONTACT`), pay `CUSTOM_NPC_STARS`, and the GM uses `/pending`, `/approve`, `/reject`
 (refunds). The GM creates for free and without review.
 
+## Lore v1.3 and Arc 1 errands
+Existing database: run `sql/06_lore_v13.sql` once as root. `/quest` runs two errands for Meera
+(+2 each, outside the daily talk limit). With one talk gain a day that reaches 10 within 7 days.
+Raju's rumor, trust quests for others and an Arc 1 ending scene are not built.
+
 ## Test Stars
 Use Telegram's test environment (separate bot token; the Bot API server must be pointed at test mode),
 or buy once for real and refund with `refundStarPayment`. This code uses the production API by default.

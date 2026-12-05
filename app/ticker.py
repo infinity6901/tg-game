@@ -44,7 +44,7 @@ async def _tick(conn, force):
                               (W, n["npc_id"]))
             r = await cur.fetchone()
             n["memory"] = r["summary"] if r else ""
-        await cur.execute("SELECT item_id,base_price FROM items WHERE world_id=%s", (W,))
+        await cur.execute("SELECT item_id,base_price FROM items WHERE world_id=%s AND base_price>0", (W,))
         items = {r["item_id"]: r["base_price"] for r in await cur.fetchall()}
         await cur.execute("SELECT location_id FROM locations WHERE world_id=%s", (W,))
         locs = {r["location_id"] for r in await cur.fetchall()}

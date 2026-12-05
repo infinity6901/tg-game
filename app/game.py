@@ -155,6 +155,11 @@ async def talk(pid, npc_id, said):
         told = score >= 10 and await standing.secret_was_told(pid, npc_id)
         if score < 10:
             secret = "You have private matters you will not discuss. Deflect."
+            if npc_id == "meera" and score >= 5:  # Arc 1 admission
+                secret = ("If asked about the letter that brought this player here, you may now admit you "
+                          "wrote and sent that NEW letter. Say nothing about older letters or your family.")
+            elif npc_id == "meera":
+                secret += " If asked, deny knowing who sent the player's letter."
         elif told:
             secret = (f"Your secret: {npc['secret']} You have ALREADY confided it to this player. "
                       "Speak of it as something they know; do not reveal it again as news.")

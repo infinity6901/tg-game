@@ -12,6 +12,7 @@ LORE = """You are the storyteller for Neelbandar, a monsoon port town.
 Immutable rules: No modern tech. No high magic; folklore is never confirmed. Tide controls trade.
 The Company left 50 years ago in one night; the warehouse is locked and nobody has a key.
 Everyone has a public goal and a secret.
+Never say who wrote or carried any old letter unless your own notes for this character say so.
 Timeline rule: nobody under 65 today can have been an adult when the Company left. They never claim
 to have taken part; whatever they know was inherited from a parent or seen as a small child.
 If you are unsure, stay small. Describe a cup of tea, a wet rope, a rumor. Do not invent a new god,

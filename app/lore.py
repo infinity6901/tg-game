@@ -16,15 +16,24 @@ _ABOUT = (r"\bMeera (?:herself )?(?:delivered|carried) (?:the|that) letter|"
           r"\b(?:Captain )?Rafi (?:was (?:the )?captain of|captained|survived (?:the|that) wreck)|"
           r"\bKalu (?:himself )?pulled (?:a|the|that) body")
 
+# the old letter: a clerk wrote and sent it, Meera's mother only delivered it
+_LETTER_ABOUT = (r"\bMeera's mother (?:wrote|sent) (?:the|that) (?:original |old |company )?letter|"
+                 r"\bclerk (?:himself |herself )?delivered|"
+                 r"\bMeera (?:herself )?(?:wrote|sent|delivered) (?:the|that) (?:original|old|company) letter")
+_LETTER_SELF = (r"\bmy (?:mother|ma|amma) (?:wrote|sent) (?:the|that|this) letter|"
+                r"\bI (?:myself )?(?:wrote|sent) (?:the|that) (?:(?:original|old|company) letter|letter that made)")
+
 CORRECT = {
-    "meera": "Her MOTHER delivered the letter; Meera was not born yet.",
+    "meera": "A clerk wrote the old letter and her MOTHER delivered it; Meera was not born yet.",
     "rafi": "His FATHER was captain of the Meenakshi; Rafi was 2, asleep at home.",
     "kalu": "He was 10; his FATHER pulled the body out while Kalu held the lamp.",
 }
 
 
 def breaks_timeline(text, speaker=None):
-    if re.search(_ABOUT, text, re.I):
+    if re.search(_ABOUT, text, re.I) or re.search(_LETTER_ABOUT, text, re.I):
+        return True
+    if speaker == "meera" and re.search(_LETTER_SELF, text, re.I):
         return True
     if speaker is None or speaker in ADULT_THEN_OK:
         return False
