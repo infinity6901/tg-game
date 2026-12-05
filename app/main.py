@@ -37,6 +37,10 @@ async def lifespan(app):
         await botmod.set_commands(bot)
     except Exception:  # a missing menu must not stop the game
         logging.exception("could not set bot commands")
+    try:
+        await botmod.announce_update(bot)
+    except Exception:
+        logging.exception("could not announce the update")
     timer = start_timer()
     yield
     if timer:

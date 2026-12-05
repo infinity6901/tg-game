@@ -145,7 +145,7 @@ async def self_update(m: Message):  # takes no arguments: only pulls the configu
         if not updater.supervised():
             return await m.answer(text + "\nRestart the app by hand (use run.bat or run.sh for auto restart).")
         await m.answer(text + "\nRestarting...")
-        updater.restart()
+        updater.restart(m.chat.id)
 
 
 # plain text (not a command) goes to whoever you are talking with
@@ -228,6 +228,12 @@ async def set_commands(bot: Bot):
     if config.ADMIN_ID:  # only the GM's chat shows the GM commands
         extra = [BotCommand(command=c, description=d) for c, d in gm.COMMANDS]
         await bot.set_my_commands(menu + extra, scope=BotCommandScopeChat(chat_id=config.ADMIN_ID))
+
+
+async def announce_update(bot: Bot):
+    notice = updater.take_notice()
+    if notice:
+        await bot.send_message(notice[0], f"Update finished. Back online on version {notice[1]}.")
 
 
 def build():

@@ -7,6 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 FLAG = ROOT / ".restart"
+NOTICE = ROOT / ".updated"  # who to tell once the new version is up
 
 
 def _run(*cmd, timeout=120):
@@ -47,11 +48,22 @@ def update():
     return True, f"Updated {old[:7]} -> {new[:7]}.{note}"
 
 
+def take_notice():
+    """Returns (chat_id, version) once after an update restart, else None."""
+    try:
+        chat_id, version = NOTICE.read_text(encoding="utf-8").split()
+        NOTICE.unlink()
+        return int(chat_id), version
+    except (OSError, ValueError):
+        return None
+
+
 def supervised():
     return os.getenv("NEEL_SUPERVISED") == "1"
 
 
-def restart():
+def restart(chat_id):
     """Ask uvicorn to shut down; run.bat / run.sh sees the flag and starts it again."""
+    NOTICE.write_text(f"{chat_id} {_git('rev-parse', '--short', 'HEAD')}", encoding="utf-8")
     FLAG.touch()
     signal.raise_signal(signal.SIGINT)
