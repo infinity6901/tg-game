@@ -2,7 +2,7 @@ import asyncio
 import json
 import logging
 
-from . import config, db, energy, llm, season
+from . import config, db, energy, llm, season, standing
 from .schemas import BANNED, PlayerTurn, SummaryUpdate
 
 W = config.WORLD_ID
@@ -42,8 +42,9 @@ def rumor_ok(text, items, locs):
 
 async def apply_turn(p, npc, turn, items, locs):
     pid, npc_id = p["player_id"], npc["npc_id"]
-    delta = min(turn.reputation_delta, config.MAX_REP_GAIN)
+    delta = max(-config.MAX_REP_LOSS, min(turn.reputation_delta, config.MAX_REP_GAIN))
     async with db.tx() as cur:
+        before = await score_of(cur, pid, npc_id)
         await cur.execute(
             "INSERT INTO reputation (world_id,player_id,npc_id,score) VALUES (%s,%s,%s,%s) "
             "ON DUPLICATE KEY UPDATE score=GREATEST(-10,LEAST(20,score+%s))",
@@ -61,10 +62,13 @@ async def apply_turn(p, npc, turn, items, locs):
                                   "player_id=%s AND item_id=%s AND qty>0", (W, pid, ch.item_id))
         # a player who knows a secret must not be able to leak it to everyone through /rumors
         score = await score_of(cur, pid, npc_id)
+        if before > standing.BLOCK_AT >= score:
+            await standing.start_block(cur, pid, npc_id)
         if score < 10 and rumor_ok(turn.new_rumor, items, locs):
             await cur.execute(
                 "INSERT INTO world_events (world_id,npc_id,action_type,location_id,summary) "
                 "VALUES (%s,%s,'rumor',%s,%s)", (W, npc_id, p["location_id"], turn.new_rumor))
+    return before, score
 
 
 async def score_of(cur, pid, npc_id):
@@ -108,6 +112,9 @@ async def talk(pid, npc_id, said):
         return "No one here by that name. Try meera, rafi, inaya or das."
     if npc["location_id"] != p["location_id"]:
         return f"{npc['name']} is not here. Try /explore {npc['location_id']}"
+    hours = await standing.hours_blocked(pid, npc_id)
+    if hours:  # refused before any energy or LLM call
+        return f"{npc['name']} turns away and will not talk to you. Try again in about {hours} h."
     source = await energy.spend(pid)
     if not source:  # no LLM call without energy
         return "You are tired. The rain is heavy. Come back tomorrow, or /refill."
@@ -119,9 +126,6 @@ async def talk(pid, npc_id, said):
         r = await db.one("SELECT score FROM reputation WHERE world_id=%s AND player_id=%s AND npc_id=%s",
                          (W, pid, npc_id))
         score = r["score"] if r else 0
-        if score <= -5:
-            await energy.refund(pid, source)
-            return f"{npc['name']} turns away and will not talk to you."
         # the secret is not even sent to the model until it is earned
         secret = f"You may now share your secret: {npc['secret']}" if score >= 10 else \
             "You have private matters you will not discuss. Deflect."
@@ -140,7 +144,7 @@ async def talk(pid, npc_id, said):
         if not turn:
             await energy.refund(pid, source)
             return CANNED
-        await apply_turn(p, npc, turn, items, locs)
+        before, after = await apply_turn(p, npc, turn, items, locs)
     except Exception:
         log.exception("turn failed")
         await energy.refund(pid, source)
@@ -153,4 +157,9 @@ async def talk(pid, npc_id, said):
     _tasks.add(task)
     task.add_done_callback(_tasks.discard)
     hint = f"\n(Hint: {locs[turn.location_hint]['name']})" if turn.location_hint in locs else ""
-    return f"{npc['name']}: {turn.dialogue}{hint}"
+    note = ""
+    if after != before:
+        note = f"\n({npc['name']}: reputation {after - before:+d}, now {after})"
+    if before > standing.BLOCK_AT >= after:
+        note += f"\n{npc['name']} will not speak with you for {standing.HOURS} hours."
+    return f"{npc['name']}: {turn.dialogue}{hint}{note}"

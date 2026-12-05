@@ -3,7 +3,7 @@ from aiogram import F, Router
 from aiogram.filters import Command, CommandObject
 from aiogram.types import Message
 
-from . import config, db, game, season, ticker
+from . import config, db, game, season, standing, ticker
 
 W = config.WORLD_ID
 router = Router()
@@ -56,6 +56,8 @@ async def set_rep(m: Message, command: CommandObject):
         await cur.execute(
             "INSERT INTO reputation (world_id,player_id,npc_id,score) VALUES (%s,%s,%s,%s) "
             "ON DUPLICATE KEY UPDATE score=%s", (W, m.from_user.id, npc_id, n, n))
+        if n <= standing.BLOCK_AT:
+            await standing.start_block(cur, m.from_user.id, npc_id)
     await m.answer(f"Reputation with {npc_id} set to {n}.")
 
 

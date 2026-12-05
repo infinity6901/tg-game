@@ -42,4 +42,5 @@ REFILL_STARS = 25
 REFILL_PAYLOAD = "energy_refill_15"
 RATE_SECONDS = 3
 TICK_MIN_GAP_MIN = 25
+MAX_REP_LOSS = 2   # per talk, so one misjudged line cannot shut a player out
 MAX_REP_GAIN = 1   # per talk; stops players sweet-talking their way to secrets

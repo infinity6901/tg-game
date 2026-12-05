@@ -34,6 +34,9 @@ On a server keep using cron. One UTC day is one game day; a season is 30 days fr
 `/time` shows day, phase, tide, weather and prices. GM `/setday` is temporary and affects everyone.
 Not built: scripted Big Storm events and the new rumor seed at season reset.
 
+## Reputation
+Per message: at most +1 or -2. At -5 the NPC refuses for 24 hours, then resets to -4.
+
 ## Test Stars
 Use Telegram's test environment (separate bot token; the Bot API server must be pointed at test mode),
 or buy once for real and refund with `refundStarPayment`. This code uses the production API by default.
@@ -48,7 +51,7 @@ or buy once for real and refund with `refundStarPayment`. This code uses the pro
 
 ## Not built yet
 /trade, /investigate, trust quests, mystery arcs, reputation -10
-bad rumor and timed 1-day refusal (at -5 the NPC refuses until you change the score),
+bad rumor,
 Supporter Pass, custom NPCs, private realms (WORLD_ID is fixed at 1), Mini App.
 
 ## Limits
