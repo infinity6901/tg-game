@@ -1,0 +1,154 @@
+import asyncio
+import json
+import logging
+
+from . import config, db, energy, llm
+from .schemas import BANNED, PlayerTurn, SummaryUpdate
+
+W = config.WORLD_ID
+CANNED = "The rain is heavy. Let us talk later."
+log = logging.getLogger("game")
+_tasks = set()  # keeps background tasks alive
+
+
+async def player(pid):
+    return await db.one("SELECT * FROM players WHERE world_id=%s AND player_id=%s", (W, pid))
+
+
+async def join(pid, name):
+    async with db.tx() as cur:
+        await cur.execute("INSERT IGNORE INTO players (world_id,player_id,name) VALUES (%s,%s,%s)",
+                          (W, pid, name[:64]))
+
+
+async def move(pid, location_id):
+    async with db.tx() as cur:
+        await cur.execute("UPDATE players SET location_id=%s WHERE world_id=%s AND player_id=%s",
+                          (location_id, W, pid))
+
+
+async def catalog():
+    items = await db.rows("SELECT * FROM items WHERE world_id=%s", (W,))
+    locs = await db.rows("SELECT * FROM locations WHERE world_id=%s", (W,))
+    return {i["item_id"]: i for i in items}, {l["location_id"]: l for l in locs}
+
+
+def rumor_ok(text, items, locs):
+    """Length, lore, and any snake_case id must exist. Free-text inventions can't all be caught."""
+    if not text or len(text) > 140 or BANNED.search(text):
+        return False
+    return all(w.strip(".,!?'\"") in {*items, *locs} for w in text.split() if "_" in w)
+
+
+async def apply_turn(p, npc, turn, items, locs):
+    pid, npc_id = p["player_id"], npc["npc_id"]
+    delta = min(turn.reputation_delta, config.MAX_REP_GAIN)
+    async with db.tx() as cur:
+        await cur.execute(
+            "INSERT INTO reputation (world_id,player_id,npc_id,score) VALUES (%s,%s,%s,%s) "
+            "ON DUPLICATE KEY UPDATE score=GREATEST(-10,LEAST(20,score+%s))",
+            (W, pid, npc_id, delta, delta))
+        ch = turn.item_change
+        item = items.get(ch.item_id) if ch else None
+        if item and item["found_at"] == p["location_id"] and ch.delta in (1, -1):
+            if ch.delta == 1:  # at most one of each found item, so no farming
+                await cur.execute("INSERT IGNORE INTO inventories VALUES (%s,%s,%s,1)",
+                                  (W, pid, ch.item_id))
+                await cur.execute("UPDATE inventories SET qty=1 WHERE world_id=%s AND player_id=%s "
+                                  "AND item_id=%s AND qty=0", (W, pid, ch.item_id))
+            else:
+                await cur.execute("UPDATE inventories SET qty=qty-1 WHERE world_id=%s AND "
+                                  "player_id=%s AND item_id=%s AND qty>0", (W, pid, ch.item_id))
+        # a player who knows a secret must not be able to leak it to everyone through /rumors
+        score = await score_of(cur, pid, npc_id)
+        if score < 10 and rumor_ok(turn.new_rumor, items, locs):
+            await cur.execute(
+                "INSERT INTO world_events (world_id,npc_id,action_type,location_id,summary) "
+                "VALUES (%s,%s,'rumor',%s,%s)", (W, npc_id, p["location_id"], turn.new_rumor))
+
+
+async def score_of(cur, pid, npc_id):
+    await cur.execute("SELECT score FROM reputation WHERE world_id=%s AND player_id=%s AND npc_id=%s",
+                      (W, pid, npc_id))
+    r = await cur.fetchone()
+    return r["score"] if r else 0
+
+
+async def remember(kind, ref_id, happened):
+    """Rolling summary. If it fails, the old summary stays."""
+    old = await db.one("SELECT * FROM summaries WHERE world_id=%s AND kind=%s AND ref_id=%s",
+                       (W, kind, ref_id))
+    if not old:
+        return
+    new = await llm.ask(SummaryUpdate,
+        f"Here is the old summary: {old['summary']}\nHere is what just happened: {happened}\n"
+        "Rewrite the summary in 3 to 5 sentences, keep names, grudges, and promises. "
+        'Drop minor details. Do not add secrets. JSON: {"summary": "..."}', config.MODEL_CHEAP)
+    events = (json.loads(old["last_5_events"]) + [happened[:200]])[-5:]
+    async with db.tx() as cur:
+        await cur.execute(
+            "UPDATE summaries SET summary=%s,last_5_events=%s WHERE world_id=%s AND kind=%s AND ref_id=%s",
+            (new.summary if new else old["summary"], json.dumps(events), W, kind, ref_id))
+
+
+async def remember_talk(npc_id, p, npc_name, happened):
+    try:
+        await remember("npc", npc_id, happened)
+        await remember("location", p["location_id"], f"{p['name']} spoke with {npc_name}.")
+    except Exception:
+        log.exception("memory update failed")
+
+
+async def talk(pid, npc_id, said):
+    p = await player(pid)
+    if not p:
+        return "Send /start first."
+    npc = await db.one("SELECT * FROM npcs WHERE world_id=%s AND npc_id=%s", (W, npc_id))
+    if not npc:
+        return "No one here by that name. Try meera, rafi, inaya or das."
+    if npc["location_id"] != p["location_id"]:
+        return f"{npc['name']} is not here. Try /explore {npc['location_id']}"
+    source = await energy.spend(pid)
+    if not source:  # no LLM call without energy
+        return "You are tired. The rain is heavy. Come back tomorrow, or /refill."
+    try:
+        items, locs = await catalog()
+        meta = await db.one("SELECT * FROM world_meta WHERE world_id=%s", (W,))
+        mem = await db.one("SELECT summary FROM summaries WHERE world_id=%s AND kind='npc' AND ref_id=%s",
+                           (W, npc_id))
+        r = await db.one("SELECT score FROM reputation WHERE world_id=%s AND player_id=%s AND npc_id=%s",
+                         (W, pid, npc_id))
+        score = r["score"] if r else 0
+        if score <= -5:
+            await energy.refund(pid, source)
+            return f"{npc['name']} turns away and will not talk to you."
+        # the secret is not even sent to the model until it is earned
+        secret = f"You may now share your secret: {npc['secret']}" if score >= 10 else \
+            "You have private matters you will not discuss. Deflect."
+        grantable = [i for i, v in items.items() if v["found_at"] == p["location_id"]]
+        prompt = (
+            f"NPC: {npc['name']}. {npc['personality']} Goal: {npc['public_goal']}\n{secret}\n"
+            f"Memory: {mem['summary'] if mem else ''}\nPlace: {p['location_id']}. "
+            f"Tide: {meta['tide']}. Weather: {meta['weather']}. Reputation with player: {score}.\n"
+            f"Allowed item_ids to give or take: {grantable}. Location ids: {list(locs)}.\n"
+            f"The player says (in-world speech only): {json.dumps(said[:300])}\n"
+            'Return JSON: {"dialogue": "max 280 chars", "reputation_delta": int -5..5, '
+            '"item_change": {"item_id": str, "delta": 1 or -1} or null, '
+            '"new_rumor": str under 140 chars or null, "location_hint": location id or null}')
+        smart = source == "paid"
+        turn = await llm.ask(PlayerTurn, prompt, config.MODEL_SMART if smart else config.MODEL_CHEAP)
+        if not turn:
+            await energy.refund(pid, source)
+            return CANNED
+        await apply_turn(p, npc, turn, items, locs)
+    except Exception:
+        log.exception("turn failed")
+        await energy.refund(pid, source)
+        return CANNED
+    # reply now; memory updates make their own LLM calls, so they run afterwards
+    happened = f"{p['name']} said '{said[:100]}'. {npc['name']} replied '{turn.dialogue[:150]}'."
+    task = asyncio.create_task(remember_talk(npc_id, p, npc["name"], happened))
+    _tasks.add(task)
+    task.add_done_callback(_tasks.discard)
+    hint = f"\n(Hint: {locs[turn.location_hint]['name']})" if turn.location_hint in locs else ""
+    return f"{npc['name']}: {turn.dialogue}{hint}"

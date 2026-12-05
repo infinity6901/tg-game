@@ -1,0 +1,45 @@
+# Port of Neelbandar (MVP)
+
+## Setup
+1. MySQL `my.cnf`, under `[mysqld]`: `innodb_buffer_pool_size = 128M` (do not skip). Restart MySQL.
+2. As MySQL root:
+   `mysql < sql/01_live.sql && mysql < sql/02_ledger.sql && mysql < sql/03_seed.sql`
+
+       CREATE USER 'neel'@'127.0.0.1' IDENTIFIED BY 'your-password';
+       GRANT SELECT,INSERT,UPDATE,DELETE ON neel_live.* TO 'neel'@'127.0.0.1';
+       GRANT SELECT,INSERT,UPDATE ON neel_ledger.* TO 'neel'@'127.0.0.1';
+
+3. `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt`
+4. `cp .env.example .env`, fill it in (including `SUPPORT_CONTACT`), `chmod 600 .env`. The app loads it itself.
+5. Run exactly ONE worker, behind an HTTPS reverse proxy (Telegram webhooks need HTTPS):
+   `.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1`
+6. Cron, every 30 minutes:
+   `*/30 * * * * curl -fsS -m 120 -X POST -H "X-Tick-Secret: YOUR_SECRET" http://127.0.0.1:8000/internal/tick`
+   Block `/internal/` in the reverse proxy.
+
+## Run with self-update
+Clone the repo, do the setup above inside the clone, then start with `run.bat` (Windows) or `./run.sh`
+instead of calling uvicorn. Set `ADMIN_ID` in `.env`. Send `/update` to the bot: it fast-forwards from
+the repo, installs changed requirements, checks that the app imports (otherwise rolls back) and restarts.
+SQL changes are never applied automatically. Anyone who can push to this repo can run code on your machine.
+Use one supervisor only: with systemd, let it start `run.sh`.
+
+## Test Stars
+Use Telegram's test environment (separate bot token; the Bot API server must be pointed at test mode),
+or buy once for real and refund with `refundStarPayment`. This code uses the production API by default.
+
+## Choices made where the spec was open or conflicting
+- Added tables `items` and `world_meta` (in the live schema). No new services.
+- Reputation: clamped to -5..+5 as specified, then gains capped at +1 per talk (`MAX_REP_GAIN`).
+- NPC secrets are only sent to the model at reputation 10+.
+- The LLM can only give or take items whose `found_at` is the player's location; max one given.
+- Paid actions carry over between days. Paid turns use the smart model.
+- Failed turns refund the action. Stars price: 25.
+
+## Not built yet
+/trade, /investigate, trust quests, mystery arcs, season clock, tide price effects, reputation -10
+bad rumor and timed 1-day refusal (at -5 the NPC refuses until you change the score),
+Supporter Pass, custom NPCs, private realms (WORLD_ID is fixed at 1), Mini App.
+
+## Limits
+The lore and rumor filters are word-based heuristics; they will not catch every invention.

@@ -1,0 +1,7 @@
+fastapi
+uvicorn
+aiogram>=3.4,<4
+aiomysql
+pydantic>=2
+cryptography
+python-dotenv
