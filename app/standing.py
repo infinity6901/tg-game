@@ -1,5 +1,6 @@
 """A character at -5 or lower refuses to talk for 24 hours, then gives one more chance."""
 import math
+import re
 
 from . import config, db
 
@@ -7,6 +8,26 @@ W = config.WORLD_ID
 BLOCK_AT = -5
 SECOND_CHANCE = -4
 HOURS = 24
+GREETING = re.compile(
+    r"\W*(hi+|hello+|hey+|namaste|salaam|yo|good\s+(morning|afternoon|evening|day))"
+    r"(\s+(there|beta|meera|captain|rafi|guard|inaya|keeper|das))*\W*", re.I)
+
+
+def is_greeting(text):
+    return bool(GREETING.fullmatch(text.strip()))
+
+
+async def gained_today(cur, pid, npc_id):
+    await cur.execute(
+        "SELECT 1 FROM neel_ledger.energy_transactions WHERE world_id=%s AND player_id=%s "
+        "AND reason=%s AND created_at >= UTC_DATE() LIMIT 1", (W, pid, f"gain:{npc_id}"[:32]))
+    return await cur.fetchone() is not None
+
+
+async def mark_gain(cur, pid, npc_id):
+    await cur.execute(
+        "INSERT INTO neel_ledger.energy_transactions (world_id,player_id,delta,reason) "
+        "VALUES (%s,%s,0,%s)", (W, pid, f"gain:{npc_id}"[:32]))
 
 
 async def start_block(cur, pid, npc_id):

@@ -35,7 +35,7 @@ On a server keep using cron. One UTC day is one game day; a season is 30 days fr
 Not built: scripted Big Storm events and the new rumor seed at season reset.
 
 ## Reputation
-Per message: at most +1 or -2. At -5 the NPC refuses for 24 hours, then resets to -4.
+Talking gives at most +1 per NPC per UTC day (never for a plain greeting); a message costs at most -2. At -5 the NPC refuses for 24 hours, then resets to -4.
 
 ## Test Stars
 Use Telegram's test environment (separate bot token; the Bot API server must be pointed at test mode),

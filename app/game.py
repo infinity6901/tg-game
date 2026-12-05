@@ -40,11 +40,18 @@ def rumor_ok(text, items, locs):
     return all(w.strip(".,!?'\"") in {*items, *locs} for w in text.split() if "_" in w)
 
 
-async def apply_turn(p, npc, turn, items, locs):
+async def apply_turn(p, npc, said, turn, items, locs):
     pid, npc_id = p["player_id"], npc["npc_id"]
     delta = max(-config.MAX_REP_LOSS, min(turn.reputation_delta, config.MAX_REP_GAIN))
     async with db.tx() as cur:
+        # lock the player so two quick messages cannot both collect today's gain
+        await cur.execute("SELECT 1 FROM players WHERE world_id=%s AND player_id=%s FOR UPDATE", (W, pid))
         before = await score_of(cur, pid, npc_id)
+        if delta > 0 and (before >= 20 or standing.is_greeting(said)
+                          or await standing.gained_today(cur, pid, npc_id)):
+            delta = 0
+        if delta > 0:
+            await standing.mark_gain(cur, pid, npc_id)
         await cur.execute(
             "INSERT INTO reputation (world_id,player_id,npc_id,score) VALUES (%s,%s,%s,%s) "
             "ON DUPLICATE KEY UPDATE score=GREATEST(-10,LEAST(20,score+%s))",
@@ -144,7 +151,7 @@ async def talk(pid, npc_id, said):
         if not turn:
             await energy.refund(pid, source)
             return CANNED
-        before, after = await apply_turn(p, npc, turn, items, locs)
+        before, after = await apply_turn(p, npc, said, turn, items, locs)
     except Exception:
         log.exception("turn failed")
         await energy.refund(pid, source)
@@ -156,7 +163,7 @@ async def talk(pid, npc_id, said):
     task = asyncio.create_task(remember_talk(npc_id, p, npc["name"], happened))
     _tasks.add(task)
     task.add_done_callback(_tasks.discard)
-    hint = f"\n(Hint: {locs[turn.location_hint]['name']})" if turn.location_hint in locs else ""
+    hint = f"\n(Hint: {locs[turn.location_hint]['name']})" if turn.location_hint in locs and turn.location_hint != p["location_id"] else ""
     note = ""
     if after != before:
         note = f"\n({npc['name']}: reputation {after - before:+d}, now {after})"
